@@ -30,16 +30,16 @@ test("freshState has a complete v2 shape", () => {
   assert.equal(s.dailyGoal.target, DEFAULT_DAILY_TARGET);
 });
 
-test("AC-K7.2/K3.3: freshState defaults autoRead ON and voicePref null", () => {
+test("AC-K7.2/K3.3: freshState defaults autoRead OFF and voicePref null", () => {
   const s = freshState();
-  assert.equal(s.autoRead, true, "autoRead defaults ON");
+  assert.equal(s.autoRead, false, "autoRead defaults OFF");
   assert.equal(s.voicePref, null, "voicePref defaults to Automática (null)");
 });
 
 test("AC-K7.2/K3.3: migrate fills autoRead + voicePref for older v2 states", () => {
   // An older v2 blob with neither key set → both default in place.
   const v2 = migrate({ version: 2, stars: 3, difficulty: "normal" });
-  assert.equal(v2.autoRead, true);
+  assert.equal(v2.autoRead, false);
   assert.equal(v2.voicePref, null);
   assert.equal(v2.stars, 3, "other fields are undisturbed");
   assert.equal(v2.difficulty, "normal");
@@ -49,7 +49,7 @@ test("AC-K7.2/K3.3: migrate fills autoRead + voicePref for older v2 states", () 
   assert.equal(saved.voicePref, "urn:voice:x");
   // A v1 blob also gets the defaults.
   const fromV1 = migrate({ difficulty: "normal", bestStreak: 4 });
-  assert.equal(fromV1.autoRead, true);
+  assert.equal(fromV1.autoRead, false);
   assert.equal(fromV1.voicePref, null);
 });
 

@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { createGame } from "./game.js";
 
 /** Build a game with recording handlers. */
-function makeGame() {
+function makeGame(autoRead = false) {
   const events = { mascot: [], feedback: [], renders: 0, pops: 0, reactions: [] };
   const game = createGame({
     onRender: () => {
@@ -36,14 +36,15 @@ function makeGame() {
       events.reactions.push(kind);
     },
   });
+  if (autoRead) game.setAutoRead(true);
   return { game, events };
 }
 
 const modelCount = (events) => events.mascot.filter((s) => s === "model").length;
 const feedbackText = (events) => events.feedback.map((f) => f.msg).join(" | ");
 
-test("AC-J4.4: opening a level auto-reads the first word exactly once", () => {
-  const { game, events } = makeGame();
+test("AC-J4.4: opening a level auto-reads the first word exactly once when enabled", () => {
+  const { game, events } = makeGame(true);
   const firstLevel = game.view().map[0].id;
 
   game.openLevel(firstLevel);
@@ -57,8 +58,8 @@ test("AC-J4.4: opening a level auto-reads the first word exactly once", () => {
   );
 });
 
-test("AC-J4.1/J4.4: each new word (skip/ArrowRight) auto-reads exactly once more", () => {
-  const { game, events } = makeGame();
+test("AC-J4.1/J4.4: each new word auto-reads exactly once when enabled", () => {
+  const { game, events } = makeGame(true);
   const firstLevel = game.view().map[0].id;
 
   game.openLevel(firstLevel);
@@ -88,7 +89,7 @@ test("AC-J6.2: no standing 'Di la palabra' prompt is ever emitted as feedback", 
 });
 
 test("auto-read sets the mascot to the 'model' state (AC-J4.4)", () => {
-  const { game, events } = makeGame();
+  const { game, events } = makeGame(true);
   const firstLevel = game.view().map[0].id;
   game.openLevel(firstLevel);
   assert.ok(events.mascot.includes("model"), "mascot entered the model state while reading");
@@ -96,8 +97,14 @@ test("auto-read sets the mascot to the 'model' state (AC-J4.4)", () => {
 
 // ---- AC-K7: configurable auto-read ----------------------------------------
 
-test("AC-K7.3: auto-read OFF fires zero model/auto-read per new word", () => {
+test("auto-read is OFF by default", () => {
   const { game, events } = makeGame();
+  game.openLevel(game.view().map[0].id);
+  assert.equal(modelCount(events), 0);
+});
+
+test("AC-K7.3: auto-read OFF fires zero model/auto-read per new word", () => {
+  const { game, events } = makeGame(true);
   const firstLevel = game.view().map[0].id;
 
   game.setAutoRead(false); // turn the on-display read OFF
@@ -113,7 +120,7 @@ test("AC-K7.3: auto-read OFF fires zero model/auto-read per new word", () => {
 });
 
 test("AC-K7.3/K7.4: toggling auto-read ON again restores one read per new word", () => {
-  const { game, events } = makeGame();
+  const { game, events } = makeGame(true);
   const firstLevel = game.view().map[0].id;
 
   game.setAutoRead(false);
@@ -130,7 +137,7 @@ test("AC-K7.3/K7.4: toggling auto-read ON again restores one read per new word",
 test("AC-K6.4: a non-final success advances once and reads the next word once", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
-    const { game, events } = makeGame();
+    const { game, events } = makeGame(true);
     const firstLevel = game.view().map[0].id;
 
     game.openLevel(firstLevel); // first word read (model #1)
@@ -159,7 +166,7 @@ test("AC-K6.4: a non-final success advances once and reads the next word once", 
 test("AC-K6.3: the 10th correct answer completes the level with no stray read", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
-    const { game, events } = makeGame();
+    const { game, events } = makeGame(true);
     const firstLevel = game.view().map[0].id;
     const goal = game.view().map[0].goal;
     assert.equal(goal, 10, "the level goal is 10 (AC-K1)");
@@ -198,7 +205,7 @@ test("AC-K6.3: the 10th correct answer completes the level with no stray read", 
 // ===========================================================================
 
 test("AC-M2.3: presenting a new word requests exactly one surprise reaction", () => {
-  const { game, events } = makeGame();
+  const { game, events } = makeGame(true);
   const firstLevel = game.view().map[0].id;
 
   game.openLevel(firstLevel);
@@ -268,8 +275,8 @@ function stopMicGames() {
   while (micGames.length) micGames.pop().goMap();
 }
 
-function makeMicGame() {
-  const events = { mascot: [], feedback: [], renders: 0 };
+function makeMicGame({ listen, autoRead = true } = {}) {
+  const events = { mascot: [], feedback: [], renders: 0, listens: 0 };
   const game = createGame(
     {
       onRender: () => {
@@ -277,14 +284,57 @@ function makeMicGame() {
       },
       onFeedback: (msg, kind) => events.feedback.push({ msg, kind }),
       onMascot: (s) => events.mascot.push(s),
+      onListen: () => {
+        events.listens += 1;
+      },
     },
-    { recognitionSupported: true }
+    { recognitionSupported: true, listen }
   );
+  game.setAutoRead(autoRead);
   micGames.push(game);
   return { game, events };
 }
 
 const lastFeedback = (events) => events.feedback[events.feedback.length - 1];
+
+test("swiping during recognition cancels the old phrase and listens for the new one", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const attempts = [];
+  const { game, events } = makeMicGame({
+    autoRead: false,
+    listen: (target, { signal }) =>
+      new Promise((resolve) => attempts.push({ target, signal, resolve })),
+  });
+  const miss = { transcript: "", outcome: "miss", matched: false, denied: false, supported: true };
+
+  try {
+    game.openLevel(game.view().map[0].id);
+    mock.timers.tick(0);
+    assert.equal(attempts.length, 1, "recognition started for the first phrase");
+    assert.equal(game.state.listening, true);
+
+    const oldPhrase = attempts[0].target;
+    game.swipeNext();
+    assert.notEqual(game.state.current, oldPhrase, "the swipe presented a new phrase");
+    assert.equal(attempts[0].signal.aborted, true, "old recognition was cancelled");
+
+    mock.timers.tick(0);
+    assert.equal(attempts.length, 2, "recognition started for the new phrase");
+    assert.equal(attempts[1].target, game.state.current);
+    assert.equal(game.state.listening, true);
+
+    attempts[0].resolve(miss);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(game.state.listening, true, "stale completion left the new listen active");
+    assert.equal(game.state.current, attempts[1].target, "stale completion left the new phrase intact");
+  } finally {
+    game.goMap();
+    for (const attempt of attempts) attempt.resolve(miss);
+    await Promise.resolve();
+    mock.timers.reset();
+  }
+});
 
 test("first-try success shows a praise phrase (never the old fixed text only) and counts a combo", () => {
   mock.timers.enable({ apis: ["setTimeout"] });

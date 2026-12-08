@@ -67,6 +67,12 @@ test("classify: close-vowel leniency counts as match", () => {
   assert.equal(classify("Lo", "lu"), "match");
 });
 
+test("classify: s/z pronunciation variants count as a match", () => {
+  assert.equal(classify("seta", "zeta"), "match");
+  assert.equal(classify("sopa", "zopa"), "match");
+  assert.equal(classify("zeta", "seta"), "match");
+});
+
 test("classify: voicing / common consonant swaps are NEAR, not match", () => {
   assert.equal(classify("Pa", "ba"), "near"); // p/b voicing
   assert.equal(classify("Ta", "da"), "near"); // t/d voicing

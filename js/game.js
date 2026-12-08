@@ -133,6 +133,8 @@ export function createGame(handlers, deps = {}) {
 
   let advanceTimer = null;
   let sleepTimer = null;
+  let activeRecognitionController = null;
+  const listen = typeof deps.listen === "function" ? deps.listen : speech.listen;
 
   function view() {
     return {
@@ -206,12 +208,18 @@ export function createGame(handlers, deps = {}) {
   // ---- Auto-listen orchestration (iteration 8, D2 / AC-L2) ------------------
 
   /**
-   * Invalidate any pending auto-listen (navigation / level open / reset /
-   * phase leave). Bumping the token makes a stale scheduled callback a no-op
-   * (AC-L2.6).
+   * Invalidate pending auto-listens and cancel active recognition whenever the
+   * phrase or navigation changes. Bumping the token makes stale callbacks and
+   * completions no-ops (AC-L2.6).
    */
   function cancelAutoListen() {
     state.listenToken += 1;
+    if (activeRecognitionController) {
+      activeRecognitionController.abort();
+      activeRecognitionController = null;
+      if (state.progress.music) audio.duckMusic(false);
+    }
+    state.listening = false;
   }
 
   // ---- Lalo reactions + idle→sleep (iteration 9, D2 / AC-M2) ---------------
@@ -487,6 +495,8 @@ export function createGame(handlers, deps = {}) {
       return;
     }
     const token = state.listenToken; // this attempt belongs to the current word
+    const controller = new AbortController();
+    activeRecognitionController = controller;
     state.listening = true;
     wakeLalo(); // opening the mic is activity — wake + re-arm the idle timer
     render();
@@ -494,16 +504,19 @@ export function createGame(handlers, deps = {}) {
     handlers.onFeedback("Escuchando… 🎤", "neutral");
 
     // Duck the music for the whole recognition window so it never covers the
-    // mic input (AC-M8.2). Restored once we have a result below.
+    // mic input (AC-M8.2). Restored on completion or cancellation.
     if (state.progress.music) audio.duckMusic(true);
-    const result = await speech.listen(state.current);
-    if (state.progress.music) audio.duckMusic(false);
 
+    const result = await listen(state.current, { signal: controller.signal });
+    // A phrase change can start a new recognition before this promise settles.
+    // A stale completion must not clear that attempt's listening state.
+    if (token !== state.listenToken) return;
+    if (activeRecognitionController === controller) {
+      activeRecognitionController = null;
+    }
+    if (state.progress.music) audio.duckMusic(false);
     state.listening = false;
     render();
-
-    // If the word changed / we navigated while listening, drop this result.
-    if (token !== state.listenToken) return;
 
     if (result.denied) {
       // Mic denied: stop auto-re-opening the mic and fall back to the no-tap

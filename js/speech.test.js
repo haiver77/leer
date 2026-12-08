@@ -130,3 +130,39 @@ test("availableVoices returns [] under Node (no synthesis) and never throws", ()
   assert.ok(Array.isArray(list));
   assert.equal(list.length, 0);
 });
+
+test("listen aborts the active SpeechRecognition and reports cancellation", async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let recognition;
+  class MockRecognition {
+    constructor() {
+      recognition = this;
+    }
+    start() {}
+    stop() {}
+    abort() {
+      this.aborted = true;
+    }
+  }
+  globalThis.window = { SpeechRecognition: MockRecognition };
+
+  try {
+    const speechWithMockRecognition = await import("./speech.js?abort-test");
+    const controller = new AbortController();
+    const resultPromise = speechWithMockRecognition.listen("hola", {
+      signal: controller.signal,
+      timeoutMs: 10000,
+    });
+
+    controller.abort();
+
+    assert.equal(recognition.aborted, true, "the browser recognition was aborted");
+    assert.equal((await resultPromise).canceled, true, "the listen promise settled as canceled");
+  } finally {
+    if (previousWindow) {
+      Object.defineProperty(globalThis, "window", previousWindow);
+    } else {
+      delete globalThis.window;
+    }
+  }
+});

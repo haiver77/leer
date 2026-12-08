@@ -79,8 +79,8 @@ export function freshState() {
     veryYoung: false,
     onboardingDone: false,
     autoModelRemaining: DEFAULT_AUTO_MODEL,
-    // Iteration 7 (D7 / AC-K7): auto-read the word on display (default ON).
-    autoRead: true,
+    // Iteration 7 (D7 / AC-K7): auto-read the word on display (default OFF).
+    autoRead: false,
     // Iteration 7 (D3 / AC-K3): adult-chosen reading voice id (null = auto).
     voicePref: null,
     // Iteration 8 (D3 / AC-L3): adult-set words per level (default 10, 5..20).

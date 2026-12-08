@@ -29,6 +29,10 @@ const CLOSE_VOWELS = [
   ["o", "u"],
 ];
 
+// S/z can sound identical across Spanish dialects; speech recognition may use
+// either spelling for the same pronunciation (e.g. "seta" / "zeta").
+const MATCH_CONSONANTS = [["s", "z"]];
+
 // Consonant pairs that differ only by voicing (or are commonly swapped by
 // young/learning speakers) and should count as a NEAR miss, not a hard miss.
 const NEAR_CONSONANTS = [
@@ -36,7 +40,6 @@ const NEAR_CONSONANTS = [
   ["t", "d"],
   ["c", "g"],
   ["k", "g"],
-  ["s", "z"],
   ["b", "v"],
   ["l", "r"],
   ["m", "n"],
@@ -68,6 +71,13 @@ function nearConsonant(a, b) {
   );
 }
 
+/** Are two letters equivalent across common Spanish pronunciation variants? */
+function matchingConsonant(a, b) {
+  return MATCH_CONSONANTS.some(
+    ([x, y]) => (a === x && b === y) || (a === y && b === x)
+  );
+}
+
 /**
  * Compare a single spoken token to the target under lenient rules.
  * Returns "match", "near", or "miss".
@@ -84,7 +94,7 @@ function compareToken(targetNorm, tokenNorm) {
 
   // Close-vowel leniency: same except an interchangeable vowel → match.
   if (t.length === s.length) {
-    let vowelOnlyDiff = true;
+    let matchLevelDiff = true;
     let consonantNearDiff = 0;
     let hardDiff = 0;
     for (let i = 0; i < t.length; i++) {
@@ -93,14 +103,15 @@ function compareToken(targetNorm, tokenNorm) {
       if (bothVowels && vowelClass(t[i]) === vowelClass(s[i])) {
         continue; // interchangeable vowel — counts as match-level
       }
-      vowelOnlyDiff = false;
+      if (!bothVowels && matchingConsonant(t[i], s[i])) continue;
+      matchLevelDiff = false;
       if (!bothVowels && nearConsonant(t[i], s[i])) {
         consonantNearDiff += 1;
       } else {
         hardDiff += 1;
       }
     }
-    if (vowelOnlyDiff) return "match";
+    if (matchLevelDiff) return "match";
     if (hardDiff === 0 && consonantNearDiff <= 1) return "near";
     if (hardDiff <= 1 && consonantNearDiff + hardDiff <= 2) return "near";
   }
@@ -419,15 +430,27 @@ export async function speak(text) {
  * dead-end. Reports `denied: true` when the mic permission is refused.
  *
  * @param {string} target the syllable the child should say
- * @param {{timeoutMs?: number}} [opts]
- * @returns {Promise<{transcript: string, outcome: "match"|"near"|"miss", matched: boolean, denied: boolean, supported: boolean}>}
+ * @param {{timeoutMs?: number, signal?: AbortSignal}} [opts]
+ * @returns {Promise<{transcript: string, outcome: "match"|"near"|"miss", matched: boolean, denied: boolean, supported: boolean, canceled?: boolean}>}
  */
 export function listen(target, opts = {}) {
   const timeoutMs = opts.timeoutMs ?? 7000;
+  const { signal } = opts;
 
   return new Promise((resolve) => {
     if (!recognitionSupported) {
       resolve({ transcript: "", outcome: "miss", matched: false, denied: false, supported: false });
+      return;
+    }
+    if (signal && signal.aborted) {
+      resolve({
+        transcript: "",
+        outcome: "miss",
+        matched: false,
+        denied: false,
+        supported: true,
+        canceled: true,
+      });
       return;
     }
 
@@ -438,17 +461,30 @@ export function listen(target, opts = {}) {
     recognition.continuous = false;
 
     let settled = false;
-    const finish = (payload) => {
+    const finish = (payload, method = "stop") => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
       try {
-        recognition.stop();
+        recognition[method]();
       } catch (_e) {
         /* ignore */
       }
       resolve(payload);
     };
+    const onAbort = () =>
+      finish(
+        {
+          transcript: "",
+          outcome: "miss",
+          matched: false,
+          denied: false,
+          supported: true,
+          canceled: true,
+        },
+        "abort"
+      );
 
     recognition.onresult = (event) => {
       const alternatives = [];
@@ -489,6 +525,14 @@ export function listen(target, opts = {}) {
     const timer = setTimeout(() => {
       finish({ transcript: "", outcome: "miss", matched: false, denied: false, supported: true });
     }, timeoutMs);
+
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+    }
 
     try {
       recognition.start();
