@@ -470,8 +470,9 @@ function renderWordParts(parts) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "word-tile";
-    btn.textContent = part;
-    btn.setAttribute("aria-label", `Escuchar parte ${i + 1}: ${part}`);
+    const displayedPart = i === 0 ? part : part.toLowerCase();
+    btn.textContent = displayedPart;
+    btn.setAttribute("aria-label", `Escuchar parte ${i + 1}: ${displayedPart}`);
     btn.addEventListener("click", (e) => {
       e.stopPropagation(); // don't let the card's tap gesture also fire
       game.modelPart(i);
