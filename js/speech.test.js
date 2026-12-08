@@ -166,3 +166,106 @@ test("listen aborts the active SpeechRecognition and reports cancellation", asyn
     }
   }
 });
+
+async function withMockRecognition(run) {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let recognition;
+  class MockRecognition {
+    constructor() {
+      recognition = this;
+    }
+    start() {}
+    stop() {
+      this.stopped = true;
+    }
+    abort() {
+      this.aborted = true;
+    }
+  }
+  globalThis.window = { SpeechRecognition: MockRecognition };
+
+  try {
+    const speech = await import(`./speech.js?listen-test=${Date.now()}-${Math.random()}`);
+    await run(speech, () => recognition);
+  } finally {
+    if (previousWindow) {
+      Object.defineProperty(globalThis, "window", previousWindow);
+    } else {
+      delete globalThis.window;
+    }
+  }
+}
+
+test("listen accepts an exact interim result without waiting for the final result", async () => {
+  await withMockRecognition(async (speech, getRecognition) => {
+    const resultPromise = speech.listen("hola", { timeoutMs: 1000 });
+    const recognition = getRecognition();
+    assert.equal(recognition.interimResults, true);
+
+    recognition.onresult({
+      results: [Object.assign([{ transcript: "¡Hola!", confidence: 0.2 }], { isFinal: false })],
+    });
+
+    const result = await resultPromise;
+    assert.equal(result.outcome, "match");
+    assert.equal(result.matched, true);
+    assert.equal(result.transcript, "¡Hola!");
+  });
+});
+
+test("listen accepts a high-confidence lenient interim match", async () => {
+  await withMockRecognition(async (speech, getRecognition) => {
+    const resultPromise = speech.listen("casa", { timeoutMs: 1000 });
+    getRecognition().onresult({
+      results: [Object.assign([{ transcript: "caza", confidence: 0.95 }], { isFinal: false })],
+    });
+
+    const result = await resultPromise;
+    assert.equal(result.outcome, "match");
+    assert.equal(result.matched, true);
+  });
+});
+
+test("listen waits through ambiguous interim results and uses the final result", async () => {
+  await withMockRecognition(async (speech, getRecognition) => {
+    const resultPromise = speech.listen("pato", { timeoutMs: 1000 });
+    const recognition = getRecognition();
+    let settled = false;
+    resultPromise.then(() => {
+      settled = true;
+    });
+
+    recognition.onresult({
+      results: [Object.assign([{ transcript: "bato", confidence: 0.99 }], { isFinal: false })],
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false, "a near interim result must not be accepted");
+
+    recognition.onresult({
+      results: [Object.assign([{ transcript: "patojo", confidence: 0.99 }], { isFinal: false })],
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false, "a changed non-match interim result must not settle listening");
+
+    recognition.onresult({
+      results: [Object.assign([{ transcript: "bato", confidence: 0.99 }], { isFinal: true })],
+    });
+    const result = await resultPromise;
+    assert.equal(result.outcome, "near");
+    assert.equal(result.matched, false);
+    assert.equal(result.transcript, "bato");
+  });
+});
+
+test("listen resolves a matching final result", async () => {
+  await withMockRecognition(async (speech, getRecognition) => {
+    const resultPromise = speech.listen("casa", { timeoutMs: 1000 });
+    getRecognition().onresult({
+      results: [Object.assign([{ transcript: "casa", confidence: 0.8 }], { isFinal: true })],
+    });
+
+    const result = await resultPromise;
+    assert.equal(result.outcome, "match");
+    assert.equal(result.matched, true);
+  });
+});

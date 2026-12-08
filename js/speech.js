@@ -424,6 +424,8 @@ export async function speak(text) {
   }
 }
 
+const INTERIM_MATCH_CONFIDENCE = 0.9;
+
 /**
  * Listen for a single spoken utterance and compare it to `target`.
  * Resolves on result, timeout, or error — never rejects, so callers never
@@ -456,9 +458,10 @@ export function listen(target, opts = {}) {
 
     const recognition = new SpeechRecognitionCtor();
     recognition.lang = "es-ES";
-    recognition.interimResults = false;
+    recognition.interimResults = true;
     recognition.maxAlternatives = 5;
     recognition.continuous = false;
+    const targetNorm = normalize(target);
 
     let settled = false;
     const finish = (payload, method = "stop") => {
@@ -487,25 +490,38 @@ export function listen(target, opts = {}) {
       );
 
     recognition.onresult = (event) => {
-      const alternatives = [];
+      const finalAlternatives = [];
+      const interimAlternatives = [];
       for (let i = 0; i < event.results.length; i++) {
         const result = event.results[i];
         for (let j = 0; j < result.length; j++) {
-          alternatives.push(result[j].transcript);
+          (result.isFinal ? finalAlternatives : interimAlternatives).push(result[j]);
         }
       }
-      // Classify every alternative under the lenient matcher; take the best.
+
+      const alternatives = finalAlternatives.length ? finalAlternatives : interimAlternatives;
       let outcome = "miss";
       for (const alt of alternatives) {
-        const r = classify(target, alt);
+        const r = classify(target, alt.transcript);
         if (r === "match") {
           outcome = "match";
           break;
         }
         if (r === "near") outcome = "near";
       }
+
+      if (!finalAlternatives.length) {
+        const reliableMatch = interimAlternatives.some(
+          (alt) =>
+            (targetNorm !== "" && normalize(alt.transcript) === targetNorm) ||
+            (classify(target, alt.transcript) === "match" &&
+              alt.confidence >= INTERIM_MATCH_CONFIDENCE)
+        );
+        if (!reliableMatch) return;
+      }
+
       finish({
-        transcript: alternatives[0] || "",
+        transcript: (alternatives[0] && alternatives[0].transcript) || "",
         outcome,
         matched: outcome === "match",
         denied: false,
