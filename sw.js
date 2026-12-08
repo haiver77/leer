@@ -30,7 +30,6 @@ const SHELL = [
   "./js/art-words-extra.js",
   "./js/audio.js",
   "./js/praise.js",
-  "./js/adultGate.js",
   // Iteration 9 (D1/D4): pure modules precached so the customization catalog
   // and the garden both work offline.
   "./js/customize.js",

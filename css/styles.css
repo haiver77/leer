@@ -333,8 +333,7 @@ body {
 .icon-btn:focus-visible,
 .map-node:focus-visible,
 .word-tile:focus-visible,
-.text-link:focus-visible,
-.gate-choice:focus-visible {
+.text-link:focus-visible {
   outline: 4px solid #fff;
   outline-offset: 3px;
 }
@@ -1114,46 +1113,6 @@ body {
   color: var(--ink);
   cursor: pointer;
   max-width: 100%;
-}
-
-/* ---------- Adult gate overlay ---------- */
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 60;
-  padding: 20px;
-}
-.overlay[hidden] {
-  display: none;
-}
-.overlay-card {
-  background: #fff;
-  color: var(--ink);
-  border-radius: var(--radius);
-  padding: clamp(20px, 5vw, 36px);
-  max-width: 420px;
-  width: 100%;
-  text-align: center;
-  box-shadow: var(--shadow);
-}
-.gate-prompt {
-  font-size: 1.6rem;
-  font-weight: 800;
-  margin: 0 0 18px;
-}
-.gate-choices {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-  margin-bottom: 14px;
-}
-.gate-choice {
-  background: var(--next);
-  font-size: 1.6rem;
 }
 
 /* ---------- Confetti canvas ---------- */

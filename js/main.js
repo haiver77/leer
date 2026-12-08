@@ -1,12 +1,11 @@
 // main.js — bootstrap: wires the DOM to the expanded game state machine,
 // mounts Lalo, renders every screen, registers the service worker, and links
-// the adult gate to the dashboard.
+// the app controls to their screens.
 
 import { createGame } from "./game.js";
 import * as mascot from "./mascot.js";
 import * as art from "./art.js";
 import * as levels from "./levels.js";
-import * as adultGate from "./adultGate.js";
 import * as customize from "./customize.js";
 import * as speech from "./speech.js";
 
@@ -126,12 +125,6 @@ const autoReadToggle = el("autoread-toggle");
 const voiceSelect = el("voice-select");
 const wordsPerLevelSelect = el("words-per-level");
 const resetBtn = el("reset-btn");
-
-// Adult gate overlay
-const gateOverlay = el("gate-overlay");
-const gatePrompt = el("gate-prompt");
-const gateChoices = el("gate-choices");
-const gateCancel = el("gate-cancel");
 
 // ---- Mascot: a single logical Lalo; we remount into the active screen host ----
 let activeMascotState = "idle";
@@ -800,26 +793,15 @@ function escapeHtml(str) {
   );
 }
 
-// ---- Adult gate → dashboard ----
-async function openDashboardGated() {
-  const ok = await adultGate.open({
-    overlay: gateOverlay,
-    promptEl: gatePrompt,
-    choicesEl: gateChoices,
-    cancelEl: gateCancel,
-  });
-  if (ok) game.goDashboard();
-}
-
 // ---- Event wiring ----
 startBtn.addEventListener("click", () => game.start());
-welcomeDashBtn.addEventListener("click", openDashboardGated);
+welcomeDashBtn.addEventListener("click", () => game.goDashboard());
 
 onbNextBtn.addEventListener("click", () => game.onboardingNext());
 onbSkipBtn.addEventListener("click", () => game.skipOnboarding());
 
 mapStickersBtn.addEventListener("click", () => game.goStickers());
-mapDashBtn.addEventListener("click", openDashboardGated);
+mapDashBtn.addEventListener("click", () => game.goDashboard());
 if (mapWardrobeBtn) mapWardrobeBtn.addEventListener("click", () => game.goWardrobe());
 if (mapGardenBtn) mapGardenBtn.addEventListener("click", () => game.goGarden());
 if (mapCalendarBtn) mapCalendarBtn.addEventListener("click", openCalendar);
